@@ -1,0 +1,86 @@
+name: Build RTL8192EU for HiNAS 4.4.35_ecoo_81082668
+
+on:
+  push:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+jobs:
+  build-8192eu:
+    runs-on: ubuntu-22.04
+    env:
+      KVER: "4.4.35_ecoo_81082668"
+      TOOLCHAIN_URL: "https://developer.arm.com/-/cdn-downloads/permalink/legacy-linaro-gnu-toolchains/6.5-2018.12/gcc-linaro-6.5.0-2018.12-x86_64_arm-linux-gnueabihf.tar.xz"
+      TOOLCHAIN_DIR: "gcc-linaro-6.5.0-2018.12-x86_64_arm-linux-gnueabihf"
+      KERNEL_REPO: "https://github.com/teasiu/HiSTBLinuxKernel.git"
+      KERNEL_BRANCH: "linux-4.4.y"
+      DRIVER_REPO: "https://github.com/Mange/rtl8192eu-linux-driver.git"
+      DRIVER_BRANCH: "realtek-4.4.x"
+    steps:
+      - name: Checkout builder repo
+        uses: actions/checkout@v4
+
+      - name: Install host build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            bc bison flex libelf-dev libncurses5-dev libssl-dev \
+            make gcc g++ xz-utils curl git kmod ca-certificates
+
+      - name: Cache Linaro GCC 6.5.0 toolchain
+        id: cache-gcc
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/${{ env.TOOLCHAIN_DIR }}
+          key: linaro-gcc-6.5.0-arm-linux-gnueabihf
+
+      - name: Download Linaro GCC 6.5.0 toolchain
+        if: steps.cache-gcc.outputs.cache-hit != 'true'
+        run: |
+          curl -fL --retry 3 -o "${RUNNER_TEMP}/gcc65.tar.xz" "${TOOLCHAIN_URL}"
+          tar -xJf "${RUNNER_TEMP}/gcc65.tar.xz" -C "${RUNNER_TEMP}"
+          rm -f "${RUNNER_TEMP}/gcc65.tar.xz"
+
+      - name: Verify toolchain
+        run: |
+          echo "${RUNNER_TEMP}/${TOOLCHAIN_DIR}/bin" >> "$GITHUB_PATH"
+          "${RUNNER_TEMP}/${TOOLCHAIN_DIR}/bin/arm-linux-gnueabihf-gcc" --version
+
+      - name: Clone HiSTB kernel source and RTL8192EU driver
+        run: |
+          git clone --depth 1 -b "${KERNEL_BRANCH}" "${KERNEL_REPO}" "${RUNNER_TEMP}/kernel"
+          git clone --depth 1 -b "${DRIVER_BRANCH}" "${DRIVER_REPO}" "${RUNNER_TEMP}/rtl8192eu"
+          git -C "${RUNNER_TEMP}/kernel" rev-parse HEAD
+          git -C "${RUNNER_TEMP}/rtl8192eu" rev-parse HEAD
+
+      - name: Prepare kernel tree with running HiNAS ABI config
+        run: |
+          chmod +x scripts/build.sh
+          bash scripts/build.sh prepare "${RUNNER_TEMP}/kernel"
+
+      - name: Build 8192eu.ko
+        run: |
+          bash scripts/build.sh build "${RUNNER_TEMP}/kernel" "${RUNNER_TEMP}/rtl8192eu" "${GITHUB_WORKSPACE}/dist"
+
+      - name: Verify module metadata and export summary
+        run: |
+          cd dist
+          cat modinfo.txt
+          echo "=== Verifying vermagic ==="
+          VERMAGIC=$(grep -E '^vermagic:' modinfo.txt | sed 's/^vermagic:[[:space:]]*//; s/[[:space:]]*$//')
+          echo "Got vermagic: [$VERMAGIC]"
+          if [[ "$VERMAGIC" != "4.4.35_ecoo_81082668 SMP mod_unload ARMv7 p2v8" ]]; then
+            echo "::warning::vermagic differs from target '4.4.35_ecoo_81082668 SMP mod_unload ARMv7 p2v8'"
+          fi
+          echo "=== Verifying USB alias 0bda:818b ==="
+          grep -i 'v0BDAp818B' modinfo.txt
+          echo "=== SHA-256 ==="
+          sha256sum 8192eu.ko | tee sha256sum.txt
+          ls -lh
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: rtl8192eu-4.4.35_ecoo_81082668
+          path: dist/
+          retention-days: 30
