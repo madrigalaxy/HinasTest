@@ -39,10 +39,14 @@ CONFIG_SLUB=y
 CONFIG_SLUB_DEBUG=y
 CONFIG_BUG=y
 
-# Struct-layout-affecting subsystems (sk_buff, net_device, sock, wiphy)
+# Struct-layout-affecting subsystems (device, wiphy, sk_buff, net_device, sock)
+CONFIG_PCI=y
+CONFIG_PCI_MSI=y
+CONFIG_PCI_MSI_IRQ_DOMAIN=y
 CONFIG_CGROUPS=y
 CONFIG_MEMCG=y
 CONFIG_CGROUP_NET_PRIO=y
+CONFIG_CGROUP_NET_CLASSID=y
 CONFIG_NET_NS=y
 CONFIG_NETFILTER=y
 CONFIG_BRIDGE_NETFILTER=y
