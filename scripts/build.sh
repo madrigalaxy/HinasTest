@@ -62,6 +62,11 @@ build_driver() {
   mkdir -p "${OUTDIR}"
   cd "${DDIR}"
 
+  # Linux 4.4 scripts/Makefile.lib defines ccflags-y += $(EXTRA_CFLAGS) and
+  # ldflags-y += $(EXTRA_LDFLAGS), which mutually recurse with the pre-2.6.24
+  # compatibility lines at the end of Mange's Makefile during MODPOST.
+  sed -i '/^EXTRA_CFLAGS += \$(ccflags-y)$/d; /^EXTRA_LDFLAGS += \$(ldflags-y)$/d' Makefile
+
   # Build against prepared kernel tree without needing full vmlinux Module.symvers
   # (Target kernel has CONFIG_MODVERSIONS=n; undefined symbols are validated post-build.)
   make \
